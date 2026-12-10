@@ -14,6 +14,8 @@ export interface Normalized {
 const UNIT = '(taka|tk|minutes?|mins?|days?|times|hours?|percent|%|seconds?)';
 const NUM = '(-?\\d+)';
 const KIND = '(?:an? )?(?:transfers?|mfs cash-outs?|cash-outs?|card payments?|bill payments?)';
+/** ", which is …" explanation after an empty list: words up to the next comma, period or connective. */
+const WHICH = "which (?:is|would be|makes it|means it's|means it is)(?: (?!and |or |then |hold |decline |approve |so )[^ ,.]+)*";
 const CUR = '(?:this|the current)(?: one| event| payment| transfer| cash-out| card payment| bill payment| login| transaction)';
 
 function normUnit(u: string | undefined): string {
@@ -63,15 +65,18 @@ export function lowerAndCompound(input: string): string {
   s = rep(s, '(?:transfers? (?:or|and) logins?|logins? (?:or|and) transfers?)', '«tl»');
   s = rep(s, '(?:transfers? (?:or|and) (?:mfs )?cash-outs?|(?:mfs )?cash-outs? (?:or|and) transfers?)', '«tm»');
 
-  // Missing, empty lists and empty groups.
+  // Missing, empty lists and empty groups. The explanatory tail (", which is always true",
+  // ", which is true for a present memo", …) is optional and may run to the next comma or period.
   s = rep(s, 'is (?:missing or null|null or missing|missing|absent or null|absent)', '«ismissing»');
-  s = rep(s, 'is one of an empty list(?: of values)? , which is never true', '«inempty»');
-  s = rep(s, 'is none of an empty list(?: of values)? , which is always true', '«notinempty»');
+  const EL = 'an empty list(?: of (?:values|words|texts|strings|terms|items))?';
+  s = rep(s, `(?:is|was) one of ${EL}(?: , ${WHICH})?`, '«inempty»');
+  s = rep(s, `(?:is|was) (?:none|not one|not any) of ${EL}(?: , ${WHICH})?`, '«notinempty»');
   s = rep(
     s,
-    'contains any of (?:these , ignoring case : )?an empty list(?: of values| of words| of texts)?(?: , ignoring case)? , which is never true',
+    `contains any of (?:these , ignoring case : )?${EL}(?: , ignoring case)?(?: , ${WHICH})?`,
     '«caempty»',
   );
+  s = rep(s, `contains , ignoring case , any of ${EL}(?: , ${WHICH})?`, '«caempty»');
   s = rep(s, '(?:all|each|every one) of an empty list of conditions(?: [^,]*?)? , which is always true', '«allempty»');
   s = rep(s, 'any(?: one)? of an empty list of conditions(?: [^,]*?)? , which is never true', '«anyempty»');
 
@@ -93,6 +98,9 @@ export function lowerAndCompound(input: string): string {
 
   // Age bands, before numeric compounds so "60 or more" next to "aged" stays an enum.
   s = rep(s, 'aged (?:between )?(\\d+) (?:to|and|-) (\\d+)', (_m, a, b) => `aged ${a}-${b}`);
+  // An age band said as a value: "equals ages 26 to 35", "is the 26 to 35 age band".
+  s = rep(s, '(?:ages|age|the ages of|between the ages of) (?:between )?(\\d+) (?:to|and|-|through) (\\d+)', (_m, a, b) => `${a}-${b}`);
+  s = rep(s, '(?:ages|age) (?:60|sixty) (?:and over|and older|or older|or over|or above|plus|or more)', '60+');
   s = rep(s, 'aged (?:60|sixty) (?:and over|and older|or older|or over|or above|plus|or more)', 'aged 60+');
 
   // Numeric boundaries (RL §1.7). Order matters: "no more than" before "more than".

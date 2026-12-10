@@ -24,7 +24,7 @@ export interface MatchResult {
 const has = (s: string, re: RegExp) => re.test(s);
 
 export const FEATURE_CUE =
-  /\b(?:number of|how many|count|counted|total|sum|added up|combined|largest|biggest|highest|maximum|max|different|distinct|separate|minutes since|minutes have passed|minutes ago|latest|last|most recent|most recently|previous|earlier|times)\b|«win:|«inc»|«exc»/;
+  /\b(?:number of|how many|count|counted|total|sum|added up|add up|adds up|combined|largest|biggest|highest|maximum|max|different|distinct|separate|minutes since|minutes have passed|minutes ago|latest|last|most recent|most recently|previous|earlier|times)\b|«win:|«inc»|«exc»/;
 
 export function extractSignature(s: string, cmp?: { unit: string; ago: boolean; nounAfter: boolean }): Signature {
   const sig: Signature = { types: new Set(), keys: new Set() };
@@ -46,9 +46,9 @@ export function extractSignature(s: string, cmp?: { unit: string; ago: boolean; 
 
   // field (distinct and last_value)
   if (has(s, /\bagents?\b/)) sig.field = 'agent_id';
-  else if (has(s, /\b(?:senders?|payers?|sending accounts?|accounts? (?:that|which) (?:sent|paid))\b/)) sig.field = 'account_id';
-  else if (has(s, /\b(?:different|distinct|separate) (?:people|customers|persons|users)\b|\bpeople\b/)) sig.field = 'customer_id';
-  else if (has(s, /\b(?:different|distinct|separate) devices\b|\bdevices\b/)) sig.field = 'device_id';
+  else if (has(s, /\b(?:senders?|payers?|sending accounts?|accounts? (?:that|which) (?:sent|paid)|(?:account|sender|payer|sending account) (?:values|ids?|identifiers|numbers))\b/)) sig.field = 'account_id';
+  else if (has(s, /\b(?:different|distinct|separate) (?:people|customers|persons|users)\b|\bpeople\b|\b(?:customer|person|user) (?:values|ids?|identifiers)\b/)) sig.field = 'customer_id';
+  else if (has(s, /\b(?:different|distinct|separate) devices\b|\bdevices\b|\bdevice (?:values|ids?|identifiers)\b/)) sig.field = 'device_id';
   else if (has(s, /\bmemo\b|\bnote\b/)) sig.field = 'memo';
   else if (has(s, /\bmethod\b|\bhow .* reset\b/)) sig.field = 'method';
   else if (has(s, /\bnew device\b|\blast changed to\b|\bchanged to\b/)) sig.field = 'new_device_id';
@@ -58,7 +58,7 @@ export function extractSignature(s: string, cmp?: { unit: string; ago: boolean; 
   else if (has(s, /«filter:small»|«cmp:lte:100:[a-z]*:» each\b/)) sig.filter = 'small100';
   else if (has(s, /\b(?:failed|unsuccessful|wrong password|failing|fail)\b/)) sig.filter = 'fail';
   else if (has(s, /\b(?:successful|succeeded|successfully|worked)\b/)) sig.filter = 'success';
-  else if (has(s, /\bnever (?:paid|sent money to) .*before\b|\bnew payees?\b|\bfirst-time payees?\b/)) sig.filter = 'newPayee';
+  else if (has(s, /\bnever (?:paid|sent money to) .*before\b|\bnew payees?\b|\bfirst-time payees?\b|\bnever-before-paid\b|\bnever-paid\b|\bnever paid before\b|\bpreviously unpaid\b|\bnot paid before\b|\bpayees? (?:they|the customer|this customer|the account) (?:had |has )?never paid\b/)) sig.filter = 'newPayee';
 
   // agg
   const minsCue = (cmp?.unit === 'minutes' && cmp.ago) || has(s, /\bminutes (?:since|have passed|ago)\b/);
@@ -67,7 +67,7 @@ export function extractSignature(s: string, cmp?: { unit: string; ago: boolean; 
     sig.agg = 'last_value';
   else if (has(s, /\b(?:different|distinct|separate|unique)\b/)) sig.agg = 'distinct';
   else if (has(s, /\b(?:largest|biggest|highest|maximum|max|single largest)\b/)) sig.agg = 'max';
-  else if (has(s, /\b(?:total|sum|added up|combined|in all|altogether)\b/)) sig.agg = 'sum';
+  else if (has(s, /\b(?:total|sum|added up|add up|adds up|combined|in all|altogether)\b/)) sig.agg = 'sum';
   else if (has(s, /\b(?:number of|how many|count|counted|times)\b/) || cmp?.unit === 'times' || cmp?.nounAfter) sig.agg = 'count';
   if (sig.agg && sig.agg !== 'distinct' && sig.agg !== 'last_value') sig.field = undefined;
   if (!sig.types.size && sig.filter === 'newPayee') sig.types.add('TRANSFER');

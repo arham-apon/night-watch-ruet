@@ -5,7 +5,7 @@ import type { EventType, Scalar } from '../types.js';
 /** A. Event fields, most specific first (a bare "amount" is the last resort). */
 export const EVENT_FIELDS: Array<[RegExp, string]> = [
   [/\b(?:account (?:was |has been )?opened|opened the account|days since (?:the )?(?:customer's )?account was opened|account's age|account age|age of the account|account (?:is|was opened) .*days)\b/, 'event.customer.account_age_days'],
-  [/\b(?:last active|days of inactivity|inactive for|days since (?:the customer|they) (?:was|were) (?:last )?active)\b/, 'event.customer.last_active_days'],
+  [/\b(?:last active|days of inactivity|inactive for|days since (?:the customer|they) (?:was|were) (?:last )?active|last activity|most recent activity|latest activity)\b/, 'event.customer.last_active_days'],
   [/\b(?:average monthly outgoing|monthly average|average monthly|avg monthly|monthly outgoing average)\b/, 'event.customer.avg_monthly_out'],
   [/\b(?:home (?:city|district|place|geo|town)|usual (?:city|district|place))\b/, 'event.customer.home_geo'],
   [/\b(?:age band|age group)\b/, 'event.customer.age_band'],

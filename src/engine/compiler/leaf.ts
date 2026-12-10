@@ -89,7 +89,7 @@ function booleanPhrase(s: string): { fact: string; value: Scalar; op?: Op } | nu
 /** Event fields whose wording would otherwise look like a feature ("number of days since …", "last active"). */
 const PRECISE_FIELDS: Array<[RegExp, string]> = [
   [/\b(?:days since (?:the )?(?:customer's )?account was opened|account was opened|account's age in days|age of the account)\b/, 'event.customer.account_age_days'],
-  [/\b(?:days since (?:the customer|they) (?:was|were) last active|was last active|were last active|last active before tonight|days of inactivity|inactive for)\b/, 'event.customer.last_active_days'],
+  [/\b(?:days since (?:the customer|they) (?:was|were) last active|was last active|were last active|last active before tonight|days of inactivity|inactive for|last activity|most recent activity|latest activity|previous activity|last (?:been )?active)\b/, 'event.customer.last_active_days'],
   [/\b(?:usual|home) (?:city|district|place|town)/, 'event.customer.home_geo'],
 ];
 
@@ -112,6 +112,26 @@ function trailingEquality(tokens: string[], literals: string[]): { k: number; va
   return null;
 }
 
+/**
+ * A subject that names one of the yes/no built-ins ("whether the payee is new", "whether it is made from the
+ * customer's usual city"), used when an explicit operator follows (is missing, is not equal to, is one of).
+ * A bare profile field ("the customer's usual city") is not one.
+ */
+export function booleanSubject(subjIn: string): string | null {
+  const whether = /^(?:whether|if) /.test(subjIn);
+  const s = subjIn.replace(/^(?:whether|if) /, '');
+  if (FEATURE_CUE.test(s) && !whether) return null;
+  if (/\bconfirmed\b/.test(s) && /\bfraud/.test(s)) return 'counterparty.confirmed_fraud';
+  if (/\bpayee (?:is|being|was) (?:new|a new one|first-time)\b|\bnew payee\b|\bfirst-time payee\b|\bnever-before-paid\b|\bnever (?:paid|sent money to)\b|\bpayee is not new\b|\bis_new\b/.test(s))
+    return 'counterparty.is_new';
+  if (/\b(?:home|usual) (?:city|district|place|area|town|geo|location|city-or-district|town-or-district|place-or-district)\b/.test(s)) {
+    const locative = /\b(?:made|happened|done|sent|placed|initiated|came|comes|is|was|it's|takes place|took place) (?:from|in|at|inside|within)\b|\bgeo_is_home\b|\bat home\b/.test(s);
+    if (whether || locative) return 'txn.geo_is_home';
+  }
+  if (/\bgeo_is_home\b/.test(s)) return 'txn.geo_is_home';
+  return null;
+}
+
 /** Subject words → fact keyword. */
 export function resolveFact(
   subject: string,
@@ -129,6 +149,9 @@ export function resolveFact(
     if (re.test(s)) return { fact, soft: false };
   }
   for (const [re, fact] of PRECISE_FIELDS) if (re.test(s)) return { fact, soft: false };
+  // "the amount sent to a new payee": the head noun is the amount, whatever the rest describes.
+  if (/^(?:the |this |its )?(?:payment |transfer |transaction |event )?amount\b/.test(s) && !FEATURE_CUE.test(s) && !cmp?.ago)
+    return { fact: 'event.amount', soft: false };
   if (FEATURE_CUE.test(s) || cmp?.ago || cmp?.unit === 'times' || cmp?.nounAfter) {
     const m = matchFeature(extractSignature(s, cmp));
     if (m) return m;
@@ -156,9 +179,15 @@ export function parseLeaf(tokensIn: string[], n: Normalized): LeafOut {
   // Only when the leaf has a second comparison: a lone "a total of 40000 or more" is the main one.
   if (aggregate) {
     const cmpIdx = tokens.map((t, i) => (isCmp(t) ? i : -1)).filter((i) => i >= 0);
-    if (cmpIdx.length >= 2) {
-      let filters = cmpIdx.filter((i) => /^(?:of|worth|each)$/.test(tokens[i - 1] ?? '') || tokens[i + 1] === 'each');
-      if (filters.length === cmpIdx.length) filters = filters.slice(1);
+    const isFilter = (i: number) => /^(?:of|worth|each)$/.test(tokens[i - 1] ?? '') || tokens[i + 1] === 'each';
+    // A lone comparison is a filter only when another operator states the outer test
+    // ("the number of card payments of no more than 100 taka … is missing").
+    const otherOp =
+      tokens.some((t) => t === '«ismissing»' || t === '«neq»' || t in LIST_OPS || t in EMPTY_OPS) ||
+      (cmpIdx.length === 1 && trailingEquality(tokens, n.literals) !== null);
+    if (cmpIdx.length >= 2 || (cmpIdx.length === 1 && otherOp && isFilter(cmpIdx[0]!))) {
+      let filters = cmpIdx.filter(isFilter);
+      if (filters.length === cmpIdx.length && !(cmpIdx.length === 1 && otherOp)) filters = filters.slice(1);
       const fset = new Set(filters);
       tokens = tokens.flatMap((t, i): string[] => {
         if (!fset.has(i)) return [t];
@@ -239,6 +268,13 @@ export function parseLeaf(tokensIn: string[], n: Normalized): LeafOut {
   }
 
   let subj = subjectText(subjectTokens, n);
+  const cmpOp = op === 'gt' || op === 'gte' || op === 'lt' || op === 'lte';
+  const fieldNoun = /\b(?:amount|memo|note|name|bank|balance|number|total|count|sum|ids?|account|card|device|agent|merchant|category|rail|seq|time|hour|minutes|days)\b/;
+  const whetherSubj = /^(?:whether|if) /.test(subj);
+  if ((op !== 'eq' || typeof value !== 'string') && (whetherSubj || (!cmpOp && !fieldNoun.test(subj.replace(/\bpayee's account\b/, ''))))) {
+    const bf = booleanSubject(subj);
+    if (bf) return { leaf: { fact: bf, op: op!, value: op === 'is_missing' ? null : value }, soft: false };
+  }
   // Connector words that carry the field: "made from "Dhaka"", "the bill is for "GAS"", "reset was done by "CALL_CENTER"".
   if (/^(?:from|in)$/.test(eqConnector) && /\b(?:made|sent|happened|done|initiated|came|comes|placed)\b/.test(subj) && !/\bremittance\b/.test(subj))
     return { leaf: { fact: 'event.geo', op: op!, value }, soft: false };

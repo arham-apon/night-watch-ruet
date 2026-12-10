@@ -6,6 +6,21 @@ const H = (cond: string) => `If ${cond}, hold it as mule activity and keep check
 
 // [text, expected condition]. Covers features, built-ins, event paths, structures and near-duplicates.
 const CASES: Array<[string, unknown]> = [
+  // Wordings from NIGHT_WATCH_FAILURE_REPORT.md.
+  [H('the memo is none of an empty list of values, which is true for a present memo'), L('event.memo', 'not_in', [])],
+  [H("the customer's age band equals ages 26 to 35"), L('event.customer.age_band', 'eq', '26-35')],
+  [H("the days since the customer's last activity before tonight equals 2"), L('event.customer.last_active_days', 'eq', 2)],
+  [H('the customer\'s usual city equals "Dhaka"'), L('event.customer.home_geo', 'eq', 'Dhaka')],
+  [H('whether the payee is new is missing or null'), L('counterparty.is_new', 'is_missing', null)],
+  [H("whether it is made from the customer's usual city or district is not equal to the number 1"), L('txn.geo_is_home', 'neq', 1)],
+  [H('whether the payee has been confirmed as fraud is missing or null'), L('counterparty.confirmed_fraud', 'is_missing', null)],
+  [H("the total of the account's transfers to a never-before-paid payee in the 90 minutes before this one is 100 Taka or more"), L('f.out_new_sum_90m', 'gte', 100)],
+  [H('the number of different device values the customer logged in from in the 60 minutes before this one is missing'), L('f.devices_60m', 'is_missing', null)],
+  [H('the number of different customer values on the same device across logins or transfers in the 60 minutes before this one is missing'), L('f.dev_people_60m', 'is_missing', null)],
+  [H('the number of transfers or MFS cash-outs of at least 10000 Taka from the same device in the 60 minutes before this one is missing'), L('f.dev_big_60m', 'is_missing', null)],
+  [H('the number of card payments of no more than 100 Taka on the same card in the 10 minutes before this one is missing'), L('f.small_card_10m', 'is_missing', null)],
+  [H('the amount sent to a new payee is 5000 Taka or more'), L('event.amount', 'gte', 5000)],
+  [H("the customer's usual city is missing"), L('event.customer.home_geo', 'is_missing', null)],
   ['If the customer moved to a new device 30 minutes ago or less and the amount is at least 20000 Taka, hold it as an account takeover and keep checking the rest.', { all: [L('f.mins_since_device_change', 'lte', 30), L('event.amount', 'gte', 20000)] }],
   ["If the customer reset their password 15 minutes ago or less, decline it as an account takeover and don't check any further rules.", L('f.mins_since_reset', 'lte', 15)],
   ['Hold it as mule activity when the account made 3 or more MFS cash-outs in the 10 minutes before this one. Keep checking the rest.', L('f.cashouts_10m', 'gte', 3)],
