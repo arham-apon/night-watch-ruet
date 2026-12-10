@@ -18,7 +18,7 @@ const EMPTY_OPS: Record<string, [Op, Scalar[]]> = {
 };
 const EQ_WORDS = new Set(['is', 'equals', 'was', 'are', 'were', '=', 'equal', 'matches']);
 const NOUN_AFTER_CMP =
-  /^(?:outgoing|transfers?|cash-outs?|card|bill|payments?|logins?|failed|unsuccessful|successful|«out4»|«tl»|«tm»|times|different|distinct|separate|sim|device|devices|password|attempts?|mfs|senders?|payers?|agents?|people|customers|bills|accounts?)$/;
+  /^(?:outgoing|transfers?|cash-outs?|card|bill|payments?|logins?|failed|unsuccessful|successful|«out4»|«tl»|«tm»|times|different|distinct|separate|sim|device|devices|password|attempts?|mfs|senders?|payers?|agents?|people|customers|bills|accounts?|big|small|large|different)$/;
 const NEG = /\b(?:not|isn't|wasn't|aren't|weren't|doesn't|didn't)\b/;
 
 /** Parse a separated value list; must consume every token. */
@@ -86,6 +86,32 @@ function booleanPhrase(s: string): { fact: string; value: Scalar; op?: Op } | nu
   return null;
 }
 
+/** Event fields whose wording would otherwise look like a feature ("number of days since …", "last active"). */
+const PRECISE_FIELDS: Array<[RegExp, string]> = [
+  [/\b(?:days since (?:the )?(?:customer's )?account was opened|account was opened|account's age in days|age of the account)\b/, 'event.customer.account_age_days'],
+  [/\b(?:days since (?:the customer|they) (?:was|were) last active|was last active|were last active|last active before tonight|days of inactivity|inactive for)\b/, 'event.customer.last_active_days'],
+  [/\b(?:usual|home) (?:city|district|place|town)/, 'event.customer.home_geo'],
+];
+
+const EQ_CONNECTORS = new Set([...EQ_WORDS, 'from', 'for', 'by', 'via', 'through', 'using']);
+
+/** "SUBJECT VERB VALUE" with the value running to the end of the leaf. */
+function trailingEquality(tokens: string[], literals: string[]): { k: number; value: Scalar; connector: string } | null {
+  for (let k = 0; k < tokens.length; k++) {
+    if (!EQ_CONNECTORS.has(tokens[k]!)) continue;
+    let j = k + 1;
+    if (/^(?:done|made|carried|reset)$/.test(tokens[j] ?? '') && /^(?:by|via|through|using|out)$/.test(tokens[j + 1] ?? '')) j += 2;
+    if (tokens[j - 1] === 'out' && tokens[j] === 'by') j++;
+    while (/^(?:equal|to|exactly|set|the value|for)$/.test(tokens[j] ?? '') && !(tokens[j] === 'the' && tokens[j + 1] === 'number')) j++;
+    const v = readValue(tokens, j, literals);
+    if (v && j + v[1] === tokens.length) {
+      const connector = j > k + 1 && /^(?:by|via|through|using|for)$/.test(tokens[j - 1] ?? '') ? tokens[j - 1]! : tokens[k]!;
+      return { k, value: v[0], connector };
+    }
+  }
+  return null;
+}
+
 /** Subject words → fact keyword. */
 export function resolveFact(
   subject: string,
@@ -102,6 +128,7 @@ export function resolveFact(
     if (fact === 'counterparty.first_seen_days' && !days) continue;
     if (re.test(s)) return { fact, soft: false };
   }
+  for (const [re, fact] of PRECISE_FIELDS) if (re.test(s)) return { fact, soft: false };
   if (FEATURE_CUE.test(s) || cmp?.ago || cmp?.unit === 'times' || cmp?.nounAfter) {
     const m = matchFeature(extractSignature(s, cmp));
     if (m) return m;
@@ -156,6 +183,7 @@ export function parseLeaf(tokensIn: string[], n: Normalized): LeafOut {
   let value: Scalar | Scalar[] = null;
   let subjectTokens: string[] = tokens;
   let cmpInfo: { unit: string; ago: boolean; nounAfter: boolean } | undefined;
+  let eqConnector = '';
 
   if (missAt >= 0) {
     op = 'is_missing';
@@ -184,21 +212,25 @@ export function parseLeaf(tokensIn: string[], n: Normalized): LeafOut {
     subjectTokens = [...tokens.slice(0, i), ...tokens.slice(i + 1)];
   } else {
     const b = booleanPhrase(full);
-    if (b && !aggregate) {
+    const eqHit = trailingEquality(tokens, n.literals);
+    if (eqHit && !aggregate && typeof eqHit.value !== 'string') {
+      // "whether the payee is new is false", "whether the payee is new equals the number 1":
+      // the subject names a boolean fact and the value is said explicitly (types are strict).
+      const sb = booleanPhrase(subjectText(tokens.slice(0, eqHit.k), n).replace(/^whether /, ''));
+      if (sb && typeof sb.value === 'boolean') {
+        const v = typeof eqHit.value === 'boolean' ? (sb.value ? eqHit.value : !eqHit.value) : eqHit.value;
+        return { leaf: { fact: sb.fact, op: 'eq', value: v }, soft: false };
+      }
+    }
+    if (b && !aggregate && !(eqHit && typeof eqHit.value === 'string' && b.fact === 'txn.geo_is_home')) {
       return { leaf: { fact: b.fact, op: b.op ?? 'eq', value: b.value }, soft: false };
     }
     // Equality: VERB VALUE at the end of the leaf.
-    for (let k = 0; k < tokens.length; k++) {
-      if (!EQ_WORDS.has(tokens[k]!)) continue;
-      let j = k + 1;
-      while (/^(?:equal|to|exactly|set|the value)$/.test(tokens[j] ?? '') && !(tokens[j] === 'the' && tokens[j + 1] === 'number')) j++;
-      const v = readValue(tokens, j, n.literals);
-      if (v && j + v[1] === tokens.length) {
-        op = 'eq';
-        value = v[0];
-        subjectTokens = tokens.slice(0, k);
-        break;
-      }
+    if (eqHit) {
+      op = 'eq';
+      value = eqHit.value;
+      subjectTokens = tokens.slice(0, eqHit.k);
+      eqConnector = eqHit.connector;
     }
     if (!op) {
       if (b) return { leaf: { fact: b.fact, op: b.op ?? 'eq', value: b.value }, soft: true };
@@ -206,8 +238,13 @@ export function parseLeaf(tokensIn: string[], n: Normalized): LeafOut {
     }
   }
 
-  const subj = subjectText(subjectTokens, n);
+  let subj = subjectText(subjectTokens, n);
+  // Connector words that carry the field: "made from "Dhaka"", "the bill is for "GAS"", "reset was done by "CALL_CENTER"".
+  if (/^(?:from|in)$/.test(eqConnector) && /\b(?:made|sent|happened|done|initiated|came|comes|placed)\b/.test(subj) && !/\bremittance\b/.test(subj))
+    return { leaf: { fact: 'event.geo', op: op!, value }, soft: false };
+  if (eqConnector === 'for' && /\bbill\b/.test(subj)) return { leaf: { fact: 'event.biller_category', op: op!, value }, soft: false };
+  if (/^(?:by|via|through|using|with)$/.test(eqConnector) && /\breset\b/.test(subj)) subj += ' method';
   // Enum-valued subjects stated as a sentence (e.g. "the segment is one of students, elderly").
-  const r = resolveFact(subj + (cmpInfo ? '' : ''), cmpInfo);
+  const r = resolveFact(subj, cmpInfo);
   return { leaf: { fact: r.fact, op, value: op === 'is_missing' ? null : value }, soft: r.soft };
 }

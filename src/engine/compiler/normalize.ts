@@ -56,6 +56,7 @@ export function lowerAndCompound(input: string): string {
   s = rep(s, 'cashouts?', (m) => (m.endsWith('s') ? 'cash-outs' : 'cash-out'));
   s = rep(s, 'log-ins?', (m) => (m.endsWith('s') ? 'logins' : 'login'));
   s = rep(s, 'sign in', 'log in');
+  s = rep(s, '(city|town|place) or (district|area|town)', (_m, a, b) => `${a}-or-${b}`);
 
   // Event-kind lists.
   s = rep(s, `${KIND}(?: , ${KIND}){1,2} ,? (?:or|and) ${KIND}`, '«out4»');
@@ -101,6 +102,7 @@ export function lowerAndCompound(input: string): string {
   s = rep(s, `(?:no more than|not more than|at most) ${NUM}(?: ${UNIT})?(?: (ago))?`, cmpTok('lte'));
   s = rep(s, `(?:more|greater|higher|larger|bigger) than ${NUM}(?: ${UNIT})?(?: (ago))?`, cmpTok('gt'));
   s = rep(s, `(?:less|fewer|lower|smaller) than ${NUM}(?: ${UNIT})?(?: (ago))?`, cmpTok('lt'));
+  s = rep(s, `(?:exactly|precisely) ${NUM}(?: ${UNIT})?(?: (ago))?`, cmpTok('eq'));
 
   // Windows and current-event inclusion.
   s = rep(
@@ -109,9 +111,9 @@ export function lowerAndCompound(input: string): string {
     (_m, n) => `«win:${n}»`,
   );
   s = rep(s, '(?:in|during|over|within) the (?:last|past|previous) (\\d+) minutes?', (_m, n) => `«win:${n}»`);
+  s = rep(s, `(?:, )?(?:not counting|excluding|without counting|leaving out) ${CUR}(?: itself)?`, '«exc»');
   s = rep(s, `(?:, )?(?:including|counting|together with|plus) ${CUR}(?: itself)?(?: too)?`, '«inc»');
   s = rep(s, `(?:, )?(?:with )?${CUR} (?:included|too|itself included|counted|also counts|counts too|counts)`, '«inc»');
-  s = rep(s, `(?:, )?(?:not counting|excluding|without counting|leaving out) ${CUR}(?: itself)?`, '«exc»');
 
   // A comma right before a comparator never separates two conditions.
   s = rep(
@@ -158,7 +160,7 @@ export const parIndex = (t: string): number => Number(t.slice(4, -1));
 export const isCmp = (t: string | undefined): boolean => !!t && t.startsWith('«cmp:');
 
 export interface CmpTok {
-  op: 'gte' | 'lte' | 'gt' | 'lt';
+  op: 'gte' | 'lte' | 'gt' | 'lt' | 'eq';
   n: number;
   unit: string;
   ago: boolean;
