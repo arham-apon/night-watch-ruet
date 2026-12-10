@@ -1,0 +1,31 @@
+{
+  "name": "night-watch-ruet",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Byte City Bank Night Watch real-time fraud rule engine (Hono + SQLite)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "replay:night0": "tsx tools/replay-night.ts tests/fixtures/Night_Watch_Night_0.json"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.0",
+    "better-sqlite3": "^11.5.0",
+    "hono": "^4.6.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.20.8",
+    "tsx": "4.19",
+    "typescript": "5.6",
+    "vitest": "2.1"
+  }
+}
